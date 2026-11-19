@@ -162,6 +162,13 @@ function renderTabBar() {
 
 async function saveTab(tab) {
   if (!isWails()) { toast('保存功能仅在桌面端可用'); return false; }
+  if (!tab) return false;
+  // The editor is the source of truth for the active tab; tab.content is only
+  // refreshed on tab switches, so sync it before writing to disk.
+  if (tab.id === activeTabId) {
+    tab.content = editor.value;
+    tab.cursor = editor.selectionStart;
+  }
   let path = tab.path;
   if (!path) {
     const result = await window.go.main.App.SaveFileDialog(tab.content);
@@ -198,6 +205,86 @@ function newDocument() {
   const title = '未命名' + (++untitledCounter);
   addTab(makeTab(title, ''));
   toast('已新建：' + title);
+}
+
+// ---------- Global command helpers (shortcuts) ----------
+function isFormField(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA') return true;
+  if (tag === 'INPUT') {
+    const t = (el.type || 'text').toLowerCase();
+    return ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(t);
+  }
+  return el.isContentEditable;
+}
+
+function saveActive() {
+  if (!isWails()) { toast('保存功能仅在桌面端可用'); return; }
+  const tab = currentTab();
+  if (!tab) return;
+  saveTab(tab);
+}
+
+function saveActiveAs() {
+  if (!isWails()) { toast('保存功能仅在桌面端可用'); return; }
+  const tab = currentTab();
+  if (!tab) return;
+  // Force the save dialog by clearing the path on a throwaway copy.
+  const saved = { path: tab.path, title: tab.title };
+  tab.path = null;
+  saveTab(tab).then(ok => {
+    if (!ok) { tab.path = saved.path; tab.title = saved.title; renderTabBar(); }
+  });
+}
+
+function gotoLine() {
+  showPrompt('转到行', { placeholder: '输入行号', confirmLabel: '跳转' }, (val) => {
+    const n = parseInt(val, 10);
+    if (!n || n < 1) return;
+    const value = editor.value;
+    let pos = 0;
+    for (let i = 1; i < n; i++) {
+      const nl = value.indexOf('\n', pos);
+      if (nl === -1) break;
+      pos = nl + 1;
+    }
+    if (document.body.className.includes('mode-preview')) setMode('split');
+    editor.focus();
+    editor.setSelectionRange(pos, pos);
+    const lineEnd = value.indexOf('\n', pos);
+    scrollEditorToOffset(pos, lineEnd === -1 ? value.length : lineEnd);
+  });
+}
+
+function showRecentFiles() {
+  const items = tabs.map(tab => ({
+    label: (tab.id === activeTabId ? '● ' : '') + tab.title,
+    desc: tab.path ? tab.path : '未保存',
+    action: () => switchTo(tab.id),
+  }));
+  if (!items.length) { toast('没有打开的文件'); return; }
+  // Anchor to the save button when it is visible (desktop); in the web build it
+  // is hidden and a menu positioned at 0,0 would look detached.
+  const saveBtn = document.getElementById('saveBtn');
+  const btn = (saveBtn && saveBtn.offsetParent) ? saveBtn : document.getElementById('newBtn');
+  openActionMenu(btn, items);
+}
+
+// Ctrl+Alt+L: normalize the document (trim trailing whitespace, collapse 3+
+// blank lines to one, ensure a trailing newline).
+function formatDocument() {
+  const original = editor.value;
+  const lines = original.replace(/\r\n/g, '\n').split('\n').map(l => l.replace(/[ \t]+$/, ''));
+  let out = lines.join('\n').replace(/\n{3,}/g, '\n\n');
+  if (out && !out.endsWith('\n')) out += '\n';
+  if (out === original) { toast('无需格式化'); return; }
+  const caret = Math.min(editor.selectionStart, out.length);
+  editor.value = out;
+  setCursor(caret);
+  pushSnapshot(true);
+  render();
+  toast('已格式化');
 }
 
 // ---------- External file change detection ----------
@@ -563,26 +650,216 @@ document.getElementById('toolbar').addEventListener('click', (e) => {
 editor.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
-  if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
-  else if (mod && key === 'y') { e.preventDefault(); redo(); }
-  else if (mod && e.shiftKey && key === 'z') { e.preventDefault(); redo(); }
-  else if (mod && key === 'b') { e.preventDefault(); commands.bold(); }
-  else if (mod && key === 'i') { e.preventDefault(); commands.italic(); }
-  else if (mod && key === 'k') { e.preventDefault(); commands.link(); }
+  if (mod && e.altKey && key === 'i') { e.preventDefault(); autoIndentLines(); }
+  else if (mod && !e.altKey && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if (mod && !e.altKey && key === 'y') { e.preventDefault(); redo(); }
+  else if (mod && !e.altKey && e.shiftKey && key === 'z') { e.preventDefault(); redo(); }
+  else if (mod && !e.altKey && key === 'b') { e.preventDefault(); commands.bold(); }
+  else if (mod && !e.altKey && key === 'i') { e.preventDefault(); commands.italic(); }
+  else if (mod && !e.altKey && key === 'k') { e.preventDefault(); commands.link(); }
+  else if (mod && !e.altKey && key === 'x' && !e.shiftKey) { cutCurrentLine(e); }
+  else if (mod && !e.altKey && key === 'd') { e.preventDefault(); duplicateLine(); }
+  else if (mod && !e.altKey && key === 'w' && !e.shiftKey) { e.preventDefault(); selectWord(); }
+  else if (mod && !e.altKey && e.shiftKey && key === 'w') { e.preventDefault(); shrinkSelection(); }
+  else if (mod && !e.altKey && key === '/') { e.preventDefault(); toggleComment(); }
+  else if (e.altKey && e.shiftKey && (key === 'arrowup' || key === 'arrowdown')) {
+    e.preventDefault();
+    moveLines(key === 'arrowup' ? -1 : 1);
+  } else if (e.key === 'Tab' && !mod && !e.altKey) {
+    e.preventDefault();
+    const multi = editor.value.slice(editor.selectionStart, editor.selectionEnd).includes('\n')
+      || editor.selectionStart !== editor.selectionEnd;
+    if (e.shiftKey || multi) indentSelection(e.shiftKey);
+    else insert('  ');
+  }
 });
+
+// IDEA-style cut: with no selection, Ctrl+X removes the whole line and puts it
+// on the clipboard (with a trailing newline so it pastes back onto its own line).
+function cutCurrentLine(e) {
+  if (editor.selectionStart !== editor.selectionEnd) return;
+  e.preventDefault();
+  const value = editor.value;
+  const lineStart = value.lastIndexOf('\n', editor.selectionStart - 1) + 1;
+  let lineEnd = value.indexOf('\n', editor.selectionStart);
+  if (lineEnd === -1) lineEnd = value.length;
+  const cutEnd = lineEnd === value.length ? lineEnd : lineEnd + 1;
+  const line = value.slice(lineStart, lineEnd);
+  let caret;
+  if (lineEnd === value.length && lineStart > 0) {
+    editor.value = value.slice(0, lineStart - 1) + value.slice(lineEnd);
+    caret = lineStart - 1;
+  } else {
+    editor.value = value.slice(0, lineStart) + value.slice(cutEnd);
+    caret = lineStart;
+  }
+  editor.setSelectionRange(caret, caret);
+  pushSnapshot(true);
+  render();
+  navigator.clipboard.writeText(line + '\n').catch(() => {});
+}
+
+// ---------- Line / selection editing commands ----------
+// Zero-based start of the line that contains `pos`.
+function lineStartAt(value, pos) {
+  return value.lastIndexOf('\n', pos - 1) + 1;
+}
+
+// Zero-based end of the line that contains `pos`, excluding the newline.
+function lineEndAt(value, pos) {
+  const nl = value.indexOf('\n', pos);
+  return nl === -1 ? value.length : nl;
+}
+
+// Range (start, end) covering every line the selection touches.
+function selectedLineRange() {
+  const value = editor.value;
+  const start = lineStartAt(value, editor.selectionStart);
+  const end = lineEndAt(value, editor.selectionEnd);
+  return { value, start, end };
+}
+
+function duplicateLine() {
+  const { value, start, end } = selectedLineRange();
+  const selStart = editor.selectionStart;
+  const selEnd = editor.selectionEnd;
+  const line = value.slice(start, end);
+  // Assigning textarea.value resets the caret to the end, so capture the
+  // selection above and shift it onto the duplicated line afterwards.
+  editor.value = value.slice(0, end) + '\n' + line + value.slice(end);
+  const shift = line.length + 1;
+  setCursor(selStart + shift, selEnd + shift);
+  pushSnapshot(true);
+  render();
+}
+
+function moveLines(dir) {
+  const { value, start, end } = selectedLineRange();
+  const selStart = editor.selectionStart;
+  const selEnd = editor.selectionEnd;
+  if (dir < 0) {
+    if (start === 0) return;
+    const prevStart = lineStartAt(value, start - 1);
+    const block = value.slice(start, end);
+    const prevLine = value.slice(prevStart, start - 1);
+    const before = value.slice(0, prevStart);
+    const after = value.slice(end);
+    editor.value = before + block + '\n' + prevLine + after;
+    const delta = -(prevLine.length + 1);
+    setCursor(selStart + delta, selEnd + delta);
+  } else {
+    if (end >= value.length) return;
+    const nextStart = end + 1;
+    const nextEnd = lineEndAt(value, nextStart);
+    // Only the trailing newline is below the last line: nothing to swap with.
+    if (nextStart === nextEnd && nextEnd === value.length) return;
+    const block = value.slice(start, end);
+    const nextLine = value.slice(nextStart, nextEnd);
+    const before = value.slice(0, start);
+    const after = value.slice(nextEnd);
+    editor.value = before + nextLine + '\n' + block + after;
+    const delta = nextLine.length + 1;
+    setCursor(selStart + delta, selEnd + delta);
+  }
+  pushSnapshot(true);
+  render();
+}
+
+function indentSelection(outdent) {
+  const { value } = selectedLineRange();
+  let { start, end } = selectedLineRange();
+  const multi = value.slice(start, end).includes('\n');
+  const caretStart = editor.selectionStart;
+  const caretEnd = editor.selectionEnd;
+  if (!multi) { start = lineStartAt(value, caretStart); end = lineEndAt(value, caretEnd); }
+  const lines = value.slice(start, end).split('\n');
+  let deltaStart = 0;
+  let deltaEnd = 0;
+  const out = lines.map((line, i) => {
+    if (outdent) {
+      const removed = line.startsWith('  ') ? 2 : (line.startsWith(' ') ? 1 : 0);
+      if (i === 0) deltaStart -= removed;
+      deltaEnd -= removed;
+      return line.slice(removed);
+    }
+    if (i === 0) deltaStart += 2;
+    deltaEnd += 2;
+    return '  ' + line;
+  }).join('\n');
+  editor.value = value.slice(0, start) + out + value.slice(end);
+  setCursor(Math.max(start, caretStart + deltaStart), Math.max(start, caretEnd + deltaEnd));
+  pushSnapshot(true);
+  render();
+}
+
+function toggleComment() {
+  const { value, start, end } = selectedLineRange();
+  const lines = value.slice(start, end).split('\n');
+  const nonEmpty = lines.filter(l => l.trim());
+  const allCommented = nonEmpty.length && nonEmpty.every(l => /^\s*<!--/.test(l) && /-->\s*$/.test(l));
+  const out = lines.map(line => {
+    if (allCommented) {
+      return line.replace(/^(\s*)<!--\s?/, '$1').replace(/\s?-->\s*$/, '');
+    }
+    const indent = line.match(/^\s*/)[0];
+    return line.trim() ? `${indent}<!-- ${line.slice(indent.length)} -->` : line;
+  }).join('\n');
+  editor.value = value.slice(0, start) + out + value.slice(end);
+  setCursor(start, start + out.length);
+  pushSnapshot(true);
+  render();
+}
+
+function selectWord() {
+  const value = editor.value;
+  if (editor.selectionStart !== editor.selectionEnd) {
+    // Repeated Ctrl+W grows the selection by whole words.
+    let end = editor.selectionEnd;
+    while (end < value.length && /\s/.test(value[end])) end++;
+    while (end < value.length && !/\s/.test(value[end])) end++;
+    editor.setSelectionRange(editor.selectionStart, end);
+    return;
+  }
+  const pos = editor.selectionStart;
+  let start = pos;
+  let end = pos;
+  while (start > 0 && !/\s/.test(value[start - 1])) start--;
+  while (end < value.length && !/\s/.test(value[end])) end++;
+  if (start === end) {
+    while (end < value.length && /\s/.test(value[end])) end++;
+    editor.setSelectionRange(start, end);
+  } else {
+    editor.setSelectionRange(start, end);
+  }
+}
+
+function shrinkSelection() {
+  const start = editor.selectionStart;
+  const end = editor.selectionEnd;
+  if (start === end) return;
+  if (end - start > 1) {
+    editor.setSelectionRange(start, end - 1);
+  } else {
+    setCursor(start);
+  }
+}
+
+// Ctrl+Alt+I: align the selected lines to the indentation of the first line.
+function autoIndentLines() {
+  const { value, start, end } = selectedLineRange();
+  const lines = value.slice(start, end).split('\n');
+  const base = (lines.find(l => l.trim()) || '').match(/^\s*/)[0];
+  const out = lines.map(line => (line.trim() ? base + line.trim() : '')).join('\n');
+  editor.value = value.slice(0, start) + out + value.slice(end);
+  setCursor(start, start + out.length);
+  pushSnapshot(true);
+  render();
+}
 
 // live render + record typing history
 editor.addEventListener('input', () => {
   pushSnapshot();
   render();
-});
-
-// tab key
-editor.addEventListener('keydown', (e) => {
-  if (e.key === 'Tab') {
-    e.preventDefault();
-    insert('  ');
-  }
 });
 
 // ---------- Resizer ----------
@@ -622,26 +899,117 @@ pvButtons.forEach(btn => {
 document.getElementById('tocBtn').addEventListener('click', () => tocPanel.classList.toggle('open'));
 document.getElementById('tocClose').addEventListener('click', () => tocPanel.classList.remove('open'));
 
-// ---------- Copy ----------
-document.getElementById('copyBtn').addEventListener('click', () => {
-  navigator.clipboard.writeText(editor.value).then(() => toast('已复制 Markdown'));
-});
-
-document.getElementById('htmlBtn').addEventListener('click', () => {
+// ---------- Topbar dropdowns (copy / export) ----------
+function currentSelectionOrAll() {
   const { start, end, value } = getSelection();
-  const sel = value.slice(start.length, end.length) || editor.value;
-  const html = DOMPurify.sanitize(marked.parse(sel));
-  const full = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Markdown</title></head><body>${html}</body></html>`;
-  navigator.clipboard.writeText(full).then(() => toast('已复制 HTML'));
+  return value.slice(start.length, end.length) || editor.value;
+}
+
+function renderedHtml(md) {
+  return DOMPurify.sanitize(marked.parse(md), { USE_PROFILES: { html: true } });
+}
+
+function fullHtmlDocument(md, title = 'Markdown') {
+  const html = renderedHtml(md);
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${html}</body></html>`;
+}
+
+function copyAsMarkdown() {
+  navigator.clipboard.writeText(editor.value).then(() => toast('已复制 Markdown'));
+}
+
+function copyAsHtml() {
+  const html = fullHtmlDocument(currentSelectionOrAll());
+  navigator.clipboard.writeText(html).then(() => toast('已复制 HTML'));
+}
+
+async function copyAsRich() {
+  const md = currentSelectionOrAll();
+  const html = renderedHtml(md);
+  try {
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], { type: 'text/html' }),
+        'text/plain': new Blob([md], { type: 'text/plain' }),
+      })]);
+      toast('已复制富文本');
+      return;
+    }
+  } catch { /* fall through */ }
+  await navigator.clipboard.writeText(md).then(() => toast('已复制 Markdown'));
+}
+
+// A small dropdown anchored under a topbar button. Clicking an item runs its
+// action and closes the menu; outside clicks / Escape / scroll close it too.
+function openActionMenu(anchor, items) {
+  closeActionMenu();
+  const menu = document.createElement('div');
+  menu.className = 'template-menu action-menu';
+  items.forEach(item => {
+    const btn = document.createElement('button');
+    btn.textContent = item.label;
+    if (item.desc) {
+      const d = document.createElement('span');
+      d.className = 'action-menu-desc';
+      d.textContent = item.desc;
+      btn.appendChild(d);
+    }
+    btn.addEventListener('click', () => {
+      closeActionMenu();
+      item.action();
+    });
+    menu.appendChild(btn);
+  });
+  const rect = anchor.getBoundingClientRect();
+  menu.style.position = 'fixed';
+  menu.style.top = `${rect.bottom + 6}px`;
+  menu.style.left = Math.min(rect.left, window.innerWidth - 220) + 'px';
+  document.body.appendChild(menu);
+  activeMenu = { menu, anchor };
+}
+
+let activeMenu = null;
+function closeActionMenu() {
+  if (activeMenu) { activeMenu.menu.remove(); activeMenu = null; }
+}
+
+document.getElementById('copyBtn').addEventListener('click', (e) => {
+  if (activeMenu && activeMenu.anchor === e.currentTarget) { closeActionMenu(); return; }
+  openActionMenu(e.currentTarget, [
+    { label: 'Markdown', desc: '源码文本', action: copyAsMarkdown },
+    { label: '富文本', desc: '带排版（Word / 邮件）', action: copyAsRich },
+    { label: 'HTML', desc: '完整 HTML 文档', action: copyAsHtml },
+  ]);
 });
 
-// ---------- Print / PDF ----------
-document.getElementById('printBtn').addEventListener('click', () => window.print());
-
-// ---------- Export to image (Carbon style) ----------
-document.getElementById('exportBtn').addEventListener('click', () => {
-  openExport(currentTab()?.title || 'markdown');
+document.getElementById('exportBtn').addEventListener('click', (e) => {
+  if (activeMenu && activeMenu.anchor === e.currentTarget) { closeActionMenu(); return; }
+  openActionMenu(e.currentTarget, [
+    { label: 'PDF / 打印', desc: '打开打印对话框', action: () => window.print() },
+    { label: 'HTML 文件', desc: '下载 .html', action: () => downloadHtml() },
+    { label: '图片', desc: '代码 / 文档转 PNG', action: () => openExport(currentTab()?.title || 'markdown') },
+  ]);
 });
+
+document.addEventListener('click', (e) => {
+  if (activeMenu && !activeMenu.menu.contains(e.target) && !activeMenu.anchor.contains(e.target)) {
+    closeActionMenu();
+  }
+});
+window.addEventListener('resize', closeActionMenu);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeActionMenu(); });
+
+function downloadHtml() {
+  const md = currentSelectionOrAll();
+  const name = (currentTab()?.title || 'markdown').replace(/^●\s*/, '').replace(/\.[^.]+$/, '') || 'markdown';
+  const blob = new Blob([fullHtmlDocument(md, name)], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name + '.html';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('已导出 HTML');
+}
 
 // ---------- Theme ----------
 const themeBtn = document.getElementById('themeBtn');
@@ -666,7 +1034,7 @@ const templates = {
 
 const templateBtn = document.getElementById('templateBtn');
 templateBtn.addEventListener('click', (e) => {
-  const existing = document.querySelector('.template-menu');
+  const existing = document.querySelector('.template-menu:not(.action-menu)');
   if (existing) { existing.remove(); return; }
   const menu = document.createElement('div');
   menu.className = 'template-menu';
@@ -690,7 +1058,9 @@ templateBtn.addEventListener('click', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-  const menu = document.querySelector('.template-menu');
+  // Action menus (copy/export) have their own outside-click handling; only the
+  // template menu should be dismissed here.
+  const menu = document.querySelector('.template-menu:not(.action-menu)');
   if (menu && !menu.contains(e.target) && e.target !== templateBtn) menu.remove();
 });
 
@@ -750,7 +1120,7 @@ function showPrompt(title, opts = {}, onConfirm) {
   input.select();
   input.onkeydown = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); ok.click(); }
-    if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModal(); }
   };
 }
 
@@ -759,6 +1129,8 @@ document.getElementById('modalMask').addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    const settings = document.getElementById('settingsMask');
+    if (settings && !settings.hidden) { settings.hidden = true; return; }
     const mask = document.getElementById('modalMask');
     if (!mask.hidden) { closeModal(); return; }
     hideCtxMenu();
@@ -780,6 +1152,152 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
 }
+
+// ---------- Settings ----------
+const settingsMask = document.getElementById('settingsMask');
+const shortcutScroll = document.getElementById('shortcutScroll');
+
+// IDEA default keymap, grouped for readability. `supported` marks the shortcuts
+// this editor actually implements (shown with a * and highlighted).
+const SHORTCUT_GROUPS = [
+  {
+    title: '编辑',
+    items: [
+      { desc: '撤销', keys: ['Ctrl', 'Z'], supported: true },
+      { desc: '重做', keys: ['Ctrl', 'Shift', 'Z'], supported: true },
+      { desc: '重做（Windows 键位）', keys: ['Ctrl', 'Y'], supported: true },
+      { desc: '复制当前行或选中内容', keys: ['Ctrl', 'C'] },
+      { desc: '剪切当前行', keys: ['Ctrl', 'X'] },
+      { desc: '粘贴', keys: ['Ctrl', 'V'] },
+      { desc: '复制当前行到下一行', keys: ['Ctrl', 'D'], supported: true },
+      { desc: '粗体', keys: ['Ctrl', 'B'], supported: true },
+      { desc: '斜体', keys: ['Ctrl', 'I'], supported: true },
+      { desc: '插入链接', keys: ['Ctrl', 'K'], supported: true },
+      { desc: '选中当前单词', keys: ['Ctrl', 'W'], supported: true },
+      { desc: '缩小选区', keys: ['Ctrl', 'Shift', 'W'], supported: true },
+      { desc: '注释 / 取消注释', keys: ['Ctrl', '/'], supported: true },
+      { desc: '缩进', keys: ['Tab'], supported: true },
+      { desc: '取消缩进', keys: ['Shift', 'Tab'], supported: true },
+      { desc: '自动缩进整行', keys: ['Ctrl', 'Alt', 'I'], supported: true },
+      { desc: '上下移动行', keys: ['Alt', 'Shift', '↑/↓'], supported: true },
+    ],
+  },
+  {
+    title: '选择',
+    items: [
+      { desc: '全选', keys: ['Ctrl', 'A'] },
+      { desc: '按单词左右移动', keys: ['Ctrl', '←/→'] },
+      { desc: '选中到行首 / 行尾', keys: ['Shift', 'Home/End'] },
+      { desc: '选中到文件首 / 尾', keys: ['Ctrl', 'Shift', 'Home/End'] },
+    ],
+  },
+  {
+    title: '导航',
+    items: [
+      { desc: '打开文件', keys: ['Ctrl', 'Shift', 'N'], supported: true },
+      { desc: '搜索全部', keys: ['Shift', 'Shift'], supported: true },
+      { desc: '转到行', keys: ['Ctrl', 'G'], supported: true },
+      { desc: '最近文件', keys: ['Ctrl', 'E'], supported: true },
+      { desc: '返回上一个编辑位置', keys: ['Ctrl', 'Alt', '←'], supported: true },
+      { desc: '前进到下一个编辑位置', keys: ['Ctrl', 'Alt', '→'], supported: true },
+    ],
+  },
+  {
+    title: '查找 / 替换',
+    items: [
+      { desc: '查找', keys: ['Ctrl', 'F'], supported: true },
+      { desc: '替换', keys: ['Ctrl', 'H'], supported: true },
+      { desc: '工作区全文搜索', keys: ['Ctrl', 'Shift', 'F'], supported: true },
+      { desc: '查找下一个', keys: ['F3'], supported: true },
+      { desc: '查找上一个', keys: ['Shift', 'F3'], supported: true },
+      { desc: '替换并查找下一个', keys: ['Ctrl', 'Enter'], supported: true },
+    ],
+  },
+  {
+    title: '格式化 / 文件',
+    items: [
+      { desc: '格式化代码', keys: ['Ctrl', 'Alt', 'L'], supported: true },
+      { desc: '保存', keys: ['Ctrl', 'S'], supported: true },
+      { desc: '另存为', keys: ['Ctrl', 'Shift', 'S'], supported: true },
+      { desc: '打开设置', keys: ['Ctrl', 'Alt', 'S'], supported: true },
+    ],
+  },
+];
+
+function renderShortcuts(query = '') {
+  shortcutScroll.innerHTML = '';
+  const q = query.trim().toLowerCase();
+  let shown = 0;
+  SHORTCUT_GROUPS.forEach(group => {
+    const items = group.items.filter(it =>
+      !q || it.desc.toLowerCase().includes(q) || it.keys.join(' ').toLowerCase().includes(q));
+    if (!items.length) return;
+    shown += items.length;
+    const title = document.createElement('div');
+    title.className = 'shortcut-group-title';
+    title.textContent = group.title;
+    shortcutScroll.appendChild(title);
+    items.forEach(it => {
+      const row = document.createElement('div');
+      row.className = 'shortcut-row';
+      const desc = document.createElement('span');
+      desc.className = 'sc-desc';
+      desc.textContent = it.desc;
+      if (it.supported) {
+        const mark = document.createElement('span');
+        mark.className = 'sc-unsupported';
+        mark.textContent = '可用';
+        desc.appendChild(mark);
+      }
+      const keys = document.createElement('span');
+      keys.className = 'shortcut-keys';
+      it.keys.forEach((k, i) => {
+        if (i) {
+          const plus = document.createElement('span');
+          plus.className = 'sc-plus';
+          plus.textContent = '+';
+          keys.appendChild(plus);
+        }
+        const kbd = document.createElement('kbd');
+        kbd.textContent = k;
+        keys.appendChild(kbd);
+      });
+      row.appendChild(desc);
+      row.appendChild(keys);
+      shortcutScroll.appendChild(row);
+    });
+  });
+  if (!shown) {
+    const empty = document.createElement('div');
+    empty.className = 'shortcut-empty';
+    empty.textContent = '没有匹配的快捷键';
+    shortcutScroll.appendChild(empty);
+  }
+}
+
+function openSettings() {
+  settingsMask.hidden = false;
+  const search = document.getElementById('shortcutSearch');
+  search.value = '';
+  renderShortcuts();
+  search.focus();
+}
+
+function closeSettings() {
+  settingsMask.hidden = true;
+}
+
+document.getElementById('shortcutSearch').addEventListener('input', (e) => {
+  renderShortcuts(e.target.value);
+});
+document.getElementById('shortcutSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSettings(); }
+});
+
+document.getElementById('settingsClose').addEventListener('click', closeSettings);
+settingsMask.addEventListener('click', (e) => {
+  if (e.target === settingsMask) closeSettings();
+});
 
 // ---------- Find / Replace ----------
 const findBar = document.getElementById('findBar');
@@ -1032,14 +1550,74 @@ replaceInput.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------- Edit-position history (Ctrl+Alt+Left / Right) ----------
+const editPositions = [];
+let editPosIndex = -1;
+let lastRecordedPos = -1;
+
+function recordEditPosition() {
+  const pos = editor.selectionStart;
+  if (pos === lastRecordedPos) return;
+  lastRecordedPos = pos;
+  editPositions.splice(editPosIndex + 1);
+  editPositions.push(pos);
+  if (editPositions.length > 100) editPositions.shift();
+  editPosIndex = editPositions.length - 1;
+}
+
+editor.addEventListener('click', recordEditPosition);
+editor.addEventListener('keyup', (e) => {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+    recordEditPosition();
+  }
+});
+
+function navigateEditHistory(dir) {
+  if (editPositions.length < 2) return;
+  editPosIndex = Math.max(0, Math.min(editPositions.length - 1, editPosIndex + dir));
+  const pos = editPositions[editPosIndex];
+  editor.focus();
+  editor.setSelectionRange(pos, pos);
+  const lineEnd = editor.value.indexOf('\n', pos);
+  scrollEditorToOffset(pos, lineEnd === -1 ? editor.value.length : lineEnd);
+  lastRecordedPos = pos;
+}
+
 // Global shortcuts: Ctrl+F find, Ctrl+H replace, Ctrl+Shift+F workspace search
 document.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
-  if (!mod) return;
   const key = e.key.toLowerCase();
   const modal = document.getElementById('modalMask');
   const exportMask = document.getElementById('exportMask');
-  if (!modal.hidden || !exportMask.hidden) return;
+  const settingsMask = document.getElementById('settingsMask');
+  const blocked = !modal.hidden || !exportMask.hidden || !settingsMask.hidden;
+
+  // Reset the double-Shift detector on any other key, so typing two capitals
+  // (Shift+A, Shift+B) is not mistaken for a double tap.
+  if (e.key !== 'Shift') window._lastShift = 0;
+
+  // Shift+Shift: search all (double tap, ignore key auto-repeat)
+  if (!mod && !e.altKey && e.key === 'Shift' && !e.repeat && !blocked
+      && (!isFormField(e.target) || e.target === editor)) {
+    const now = Date.now();
+    if (window._lastShift && now - window._lastShift < 400) {
+      window._lastShift = 0;
+      e.preventDefault();
+      openWorkspaceSearch();
+      return;
+    }
+    window._lastShift = now;
+  }
+
+  if (!mod) {
+    if (!blocked && e.key === 'F3') {
+      e.preventDefault();
+      stepFind(e.shiftKey ? -1 : 1);
+    }
+    return;
+  }
+  if (blocked) return;
+
   if (key === 'f' && !e.shiftKey) {
     e.preventDefault();
     openFind(false);
@@ -1049,6 +1627,30 @@ document.addEventListener('keydown', (e) => {
   } else if (key === 'h') {
     e.preventDefault();
     openFind(true);
+  } else if (key === 's' && e.altKey) {
+    e.preventDefault();
+    document.getElementById('settingsBtn').click();
+  } else if (key === 's' && e.shiftKey) {
+    e.preventDefault();
+    saveActiveAs();
+  } else if (key === 's') {
+    e.preventDefault();
+    saveActive();
+  } else if (key === 'g' && !e.shiftKey) {
+    e.preventDefault();
+    gotoLine();
+  } else if (key === 'e' && !e.shiftKey) {
+    e.preventDefault();
+    showRecentFiles();
+  } else if (key === 'n' && e.shiftKey) {
+    e.preventDefault();
+    document.getElementById('openBtn').click();
+  } else if (key === 'l' && e.altKey) {
+    e.preventDefault();
+    formatDocument();
+  } else if (e.altKey && (key === 'arrowleft' || key === 'arrowright')) {
+    e.preventDefault();
+    navigateEditHistory(key === 'arrowleft' ? -1 : 1);
   }
 });
 
@@ -1295,6 +1897,8 @@ document.getElementById('saveBtn').addEventListener('click', async () => {
   if (!isWails()) { toast('保存功能仅在桌面端可用'); return; }
   await saveTab(currentTab());
 });
+
+document.getElementById('settingsBtn').addEventListener('click', openSettings);
 
 // ---------- Workspace file tree (Wails only) ----------
 const wsPanel = document.getElementById('wsPanel');

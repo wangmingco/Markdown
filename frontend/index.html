@@ -20,11 +20,6 @@
   </div>
 
   <header class="topbar">
-    <div class="brand">
-      <span class="brand-mark"><span class="bm-gold">M</span><span class="bm-teal">D</span></span>
-      <span class="brand-name">Markdown<span class="brand-accent">AK</span></span>
-    </div>
-
     <nav class="tools" id="toolbar">
       <button class="tool" data-cmd="bold" title="粗体"><b>B</b></button>
       <button class="tool" data-cmd="italic" title="斜体"><i>I</i></button>
@@ -55,13 +50,12 @@
       <button class="action ghost" id="templateBtn" title="示例模板">模板</button>
       <button class="action ghost" id="wsBtn" title="工作区文件列表">文件</button>
       <button class="action ghost" id="tocBtn" title="目录">目录</button>
-      <button class="action ghost" id="copyBtn" title="复制 Markdown">复制</button>
-      <button class="action ghost" id="htmlBtn" title="复制 HTML">HTML</button>
-      <button class="action ghost" id="printBtn" title="导出 PDF / 打印">导出</button>
-      <button class="action ghost" id="exportBtn" title="代码 / 文档转图片">转图片</button>
+      <button class="action ghost" id="copyBtn" title="复制为不同格式">复制</button>
+      <button class="action ghost" id="exportBtn" title="导出为不同格式">导出</button>
       <button class="action ghost" id="newBtn" title="新建文档">新建</button>
       <button class="action ghost" id="openBtn" title="打开文件">打开</button>
       <button class="action ghost" id="saveBtn" title="保存文件">保存</button>
+      <button class="action ghost" id="settingsBtn" title="设置">设置</button>
       <button class="action solid" id="themeBtn" title="切换主题">☾</button>
     </div>
   </header>
@@ -182,6 +176,26 @@
         <div class="export-stage" id="exportStage">
           <div class="export-scaler" id="exportScaler"></div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="settings-mask" id="settingsMask" hidden>
+    <div class="settings-panel">
+      <div class="settings-head">
+        <div class="settings-tabs" id="settingsTabs">
+          <button class="settings-tab active" data-tab="shortcuts">快捷键</button>
+        </div>
+        <button class="export-close" id="settingsClose" title="关闭">✕</button>
+      </div>
+      <div class="settings-body">
+        <section class="settings-page" id="settingsPage-shortcuts">
+          <div class="shortcut-toolbar">
+            <input id="shortcutSearch" class="find-input" type="text" spellcheck="false" placeholder="搜索快捷键…" />
+          </div>
+          <div class="shortcut-scroll" id="shortcutScroll"></div>
+          <p class="shortcut-note">快捷键参考 IntelliJ IDEA 默认键位，标注「可用」的为本编辑器已实现的快捷键。</p>
+        </section>
       </div>
     </div>
   </div>
