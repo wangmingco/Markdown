@@ -1,0 +1,23 @@
+frontend/src/main.js
+  s_3bead31e96b78e::t_5db6119d64c56e 721
+  s_3bead31e96b78e::t_581f16bb7b2872 660
+  s_3bead31e96b78e::t_8d21439e292330 688-695,697-698
+  s_3bead31e96b78e::t_4825a0a2d7a5d0 678-687,696
+  s_3bead31e96b78e::t_df91cda68aa192 1191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.5.3",
+  "base_commit_sha": "5e4abcbb9008144fa29a5795dd6523b2f66e2e0b",
+  "prompts": {},
+  "sessions": {
+    "s_3bead31e96b78e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e0e1a7d27ffeR3kdkQ2nsOLYUx",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    }
+  }
+}
