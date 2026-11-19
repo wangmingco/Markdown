@@ -657,6 +657,7 @@ editor.addEventListener('keydown', (e) => {
   else if (mod && !e.altKey && key === 'b') { e.preventDefault(); commands.bold(); }
   else if (mod && !e.altKey && key === 'i') { e.preventDefault(); commands.italic(); }
   else if (mod && !e.altKey && key === 'k') { e.preventDefault(); commands.link(); }
+  else if (mod && !e.altKey && key === 'c' && !e.shiftKey) { copyCurrentLine(e); }
   else if (mod && !e.altKey && key === 'x' && !e.shiftKey) { cutCurrentLine(e); }
   else if (mod && !e.altKey && key === 'd') { e.preventDefault(); duplicateLine(); }
   else if (mod && !e.altKey && key === 'w' && !e.shiftKey) { e.preventDefault(); selectWord(); }
@@ -673,6 +674,27 @@ editor.addEventListener('keydown', (e) => {
     else insert('  ');
   }
 });
+
+// Clipboard helper: use the async API when available, fall back to
+// execCommand for non-secure contexts. A toast only appears on the fallback.
+function writeClipboard(text, okMsg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => fallbackCopy(text, okMsg));
+  } else {
+    fallbackCopy(text, okMsg);
+  }
+}
+
+// IDEA-style copy: with no selection, Ctrl+C puts the whole current line on the
+// clipboard (newline included, so it pastes back as its own line).
+function copyCurrentLine(e) {
+  if (editor.selectionStart !== editor.selectionEnd) return;
+  e.preventDefault();
+  const value = editor.value;
+  const start = lineStartAt(value, editor.selectionStart);
+  const end = lineEndAt(value, editor.selectionStart);
+  writeClipboard(value.slice(start, end) + '\n', '已复制当前行');
+}
 
 // IDEA-style cut: with no selection, Ctrl+X removes the whole line and puts it
 // on the clipboard (with a trailing newline so it pastes back onto its own line).
@@ -696,7 +718,7 @@ function cutCurrentLine(e) {
   editor.setSelectionRange(caret, caret);
   pushSnapshot(true);
   render();
-  navigator.clipboard.writeText(line + '\n').catch(() => {});
+  writeClipboard(line + '\n', '已剪切当前行');
 }
 
 // ---------- Line / selection editing commands ----------
@@ -1166,7 +1188,7 @@ const SHORTCUT_GROUPS = [
       { desc: '撤销', keys: ['Ctrl', 'Z'], supported: true },
       { desc: '重做', keys: ['Ctrl', 'Shift', 'Z'], supported: true },
       { desc: '重做（Windows 键位）', keys: ['Ctrl', 'Y'], supported: true },
-      { desc: '复制当前行或选中内容', keys: ['Ctrl', 'C'] },
+      { desc: '复制当前行或选中内容', keys: ['Ctrl', 'C'], supported: true },
       { desc: '剪切当前行', keys: ['Ctrl', 'X'] },
       { desc: '粘贴', keys: ['Ctrl', 'V'] },
       { desc: '复制当前行到下一行', keys: ['Ctrl', 'D'], supported: true },
