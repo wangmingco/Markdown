@@ -1,0 +1,71 @@
+frontend/src/style.css
+  s_8f7551aeb1cd43::t_dd3d7673bed3a6 1187-1240,1242-1289
+  s_8f7551aeb1cd43::t_3e841c6d6f8490 1313
+  s_3bead31e96b78e::t_49494315025bbd 1241
+  s_8f7551aeb1cd43::t_300379b809d141 714-717
+frontend/index.html
+  s_8f7551aeb1cd43::t_b47db2a45bb924 53-54
+  s_8f7551aeb1cd43::t_d09dea4f0c219a 182-196,198-201
+  s_8f7551aeb1cd43::t_30be7f0b7d758b 197
+  s_8f7551aeb1cd43::t_557f983f38e389 58
+frontend/src/main.js
+  s_8f7551aeb1cd43::t_14b3d205096817 689-690,693-694
+  s_8f7551aeb1cd43::t_8ad5ae91d8571c 1219-1221
+  s_3bead31e96b78e::t_9baea5fd5d000c 1123,1294
+  s_8f7551aeb1cd43::t_19de438e5bed84 688,691,696
+  s_3bead31e96b78e::t_1df400d219399b 724-725,727-731,738-739,749,752-755,757,762
+  s_8f7551aeb1cd43::t_5902cd3cbbd0f9 1169
+  s_8f7551aeb1cd43::t_a70a41d48b8e50 1156-1167,1170,1179,1183-1187,1189-1196,1203-1210,1213-1218,1222-1293,1295-1301
+  s_8f7551aeb1cd43::t_597a1f6a2b79c8 1553-1580,1583-1585
+  s_8f7551aeb1cd43::t_62d5a6195c6ab7 1592-1594,1602-1611,1620,1633-1653
+  s_3bead31e96b78e::t_cb41cbfd6dbdc7 653-664,668
+  s_8f7551aeb1cd43::t_20664c24d8d0ec 848-849,853-858
+  s_8f7551aeb1cd43::t_151d4a2719c227 1171,1173-1175
+  s_8f7551aeb1cd43::t_41d6d9eefc62fc 847,850-852
+  s_3bead31e96b78e::t_7990e824039973 224-226
+  s_8f7551aeb1cd43::t_4a961870d26c1f 665-667,669-674
+  s_8f7551aeb1cd43::t_a7507faf0fe796 686
+  s_3bead31e96b78e::t_240d48d78bc6a3 1037
+  s_3bead31e96b78e::t_3a2decd266c7da 1061-1063
+  s_3bead31e96b78e::t_14e889d22fac75 1595-1601
+  s_8f7551aeb1cd43::t_0ff7cfefdf41ae 1630-1632
+  s_8f7551aeb1cd43::t_4f669a4cde7be1 1211-1212
+  s_8f7551aeb1cd43::t_de5309fe40e867 701,902-917,919,921-982,985-992,994-997,999-1012
+  s_8f7551aeb1cd43::t_00374785c68ac7 1901-1902
+  s_8f7551aeb1cd43::t_aaac196856218c 1172,1176-1178,1180-1182
+  s_3bead31e96b78e::t_9f75f6db0b767c 267-270
+  s_8f7551aeb1cd43::t_900ae71ea70699 1197-1202
+  s_3bead31e96b78e::t_689573e953ba78 1168
+  s_8f7551aeb1cd43::t_d4ece6ce8a5760 1132-1133
+  s_8f7551aeb1cd43::t_8ac3a1e5e99d2c 702-723,726,732-737,740-748,750-751,756,758-761,763-846
+  s_8f7551aeb1cd43::t_7c69e5c177808a 1612-1619
+  s_8f7551aeb1cd43::t_a6fec9ad22c20f 677-685,687,692,695,697-700
+  s_8f7551aeb1cd43::t_c2d0c12ef539eb 210-223,227-266,271-289
+  s_8f7551aeb1cd43::t_c5aa2d26ed66ec 1188
+  s_8f7551aeb1cd43::t_7dddd0c0da3b11 1581-1582
+  s_3bead31e96b78e::t_1c6ae9f4d48148 165-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.5.3",
+  "base_commit_sha": "c6cd17256fa5cd15c42d31509494d3ac8c1fc5a7",
+  "prompts": {},
+  "sessions": {
+    "s_3bead31e96b78e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e0e1a7d27ffeR3kdkQ2nsOLYUx",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    },
+    "s_8f7551aeb1cd43": {
+      "agent_id": {
+        "tool": "kilo",
+        "id": "ses_e0e33a397ffemPO1ZE2Jr45dM8",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    }
+  }
+}
