@@ -1,0 +1,30 @@
+frontend/index.html
+  s_8f7551aeb1cd43::t_156d86648d13d3 135-136
+frontend/src/main.js
+  s_8f7551aeb1cd43::t_24f7ffd02cf18f 1097-1164
+  s_8f7551aeb1cd43::t_dc2fcf08efd3d9 1056-1057,1061-1072,1077-1096,1165-1213,1215-1225,1242-1256,1258-1266
+  s_8f7551aeb1cd43::t_7976e4d6eb36e2 1060,1073-1076
+  s_8f7551aeb1cd43::t_328de431078722 1226-1241
+  s_8f7551aeb1cd43::t_3df9b658fab994 1214,1257
+  s_8f7551aeb1cd43::t_7d83f3c7cf970a 1055,1058-1059
+AGENTS.md
+  s_8f7551aeb1cd43::t_d3c16b50a6146d 36
+frontend/src/style.css
+  s_8f7551aeb1cd43::t_c90a9860b7a545 887-902
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "development:1.5.3",
+  "base_commit_sha": "862214f94456b032ed34f8c153e5a95ee8507ce1",
+  "prompts": {},
+  "sessions": {
+    "s_8f7551aeb1cd43": {
+      "agent_id": {
+        "tool": "kilo",
+        "id": "ses_e0e33a397ffemPO1ZE2Jr45dM8",
+        "model": "unknown"
+      },
+      "human_author": "wangming <wangming.co@hotmail.com>"
+    }
+  }
+}
