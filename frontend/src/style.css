@@ -884,6 +884,22 @@ body {
 .ctx-menu button.danger { color: var(--danger); }
 .ctx-menu button.danger:hover { background: var(--danger-bg); color: var(--danger); }
 .ctx-sep { height: 1px; background: var(--line); margin: 5px 8px; }
+.ctx-menu[hidden] { display: none; }
+.ctx-menu .ctx-label {
+  padding: 6px 12px 4px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.ctx-menu button kbd {
+  float: right;
+  margin-left: 18px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-faint);
+}
 
 /* ---------- Export to image ---------- */
 .export-mask {

@@ -33,6 +33,7 @@ Order matters: desktop build needs `frontend/dist` built before `wails build`.
 - **MathJax quirk**: `marked` uses `breaks:true`, which destroys multi-line `$$...$$` math. A custom marked block extension (`blockMathExtension`) preserves block math as a single token; inline `$...$` math is kept by `skipHtmlTags: ['code']`. Don't remove `breaks:true` or this extension independently.
 - `main.go`: embeds `frontend/dist` via `//go:embed all:frontend/dist`.
 - View modes: `body.mode-{split,edit,preview}`; TOC panel opens via `.toc-panel.open`.
+- Preview right-click menu (`#previewMenu`) replaces the native menu: it maps the clicked node to a kind (code block, inline code, blockquote "注释", table, math, list/heading/paragraph) and offers copy / copy-as-email / plain-text. Tables additionally expose Markdown / CSV / TSV / HTML copies via `extractTable()` + `tableTo*()` in `main.js`. `inlineStyles()` inlines computed styles so pasted HTML keeps its look in mail clients; rich copy uses `ClipboardItem` (html+plain) with an `execCommand` fallback.
 
 ## Conventions
 

@@ -1052,6 +1052,218 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------- Preview context menu (copy) ----------
+const previewMenu = document.getElementById('previewMenu');
+
+// Serialize an element and inline its computed styles so copied HTML keeps its
+// look when pasted elsewhere (which drops the page's stylesheet).
+function inlineStyles(el) {
+  const clone = el.cloneNode(false);
+  const cs = getComputedStyle(el);
+  for (const prop of cs) {
+    if (prop.startsWith('--')) continue;
+    clone.style.setProperty(prop, cs.getPropertyValue(prop));
+  }
+  clone.style.maxWidth = '100%';
+  clone.style.boxSizing = 'border-box';
+  if (el.tagName === 'PRE') {
+    clone.style.whiteSpace = 'pre';
+    clone.style.overflowX = 'auto';
+  }
+  el.childNodes.forEach(child => {
+    if (child.nodeType === Node.ELEMENT_NODE) clone.appendChild(inlineStyles(child));
+    else clone.appendChild(child.cloneNode(true));
+  });
+  return clone;
+}
+
+function blockText(el) {
+  return el.innerText.replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function fallbackCopy(text, okMsg) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (ok) toast(okMsg);
+  return ok;
+}
+
+// ---------- Table extraction / serialization ----------
+function cellText(cell) {
+  return cell.innerText.replace(/\s+/g, ' ').trim();
+}
+
+// Read a rendered <table> into a header row plus body rows.
+function extractTable(table) {
+  const header = [];
+  table.querySelectorAll('thead tr').forEach(tr => {
+    tr.querySelectorAll('th, td').forEach((c, i) => {
+      header[i] = header[i] ? header[i] + ' / ' + cellText(c) : cellText(c);
+    });
+  });
+  const rows = [];
+  table.querySelectorAll('tbody tr').forEach(tr => {
+    const row = [];
+    tr.querySelectorAll('th, td').forEach((c, i) => { row[i] = cellText(c); });
+    rows.push(row);
+  });
+  if (!header.length && rows.length) return { header: rows.shift(), rows };
+  return { header, rows };
+}
+
+function tableToMarkdown({ header, rows }) {
+  const cols = Math.max(header.length, ...rows.map(r => r.length));
+  const esc = (s) => {
+    let v = (s || '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim();
+    if (/^:?-+:?$/.test(v)) v = v.replace(/-/g, '\\-');
+    return v;
+  };
+  const line = (arr) => '| ' + Array.from({ length: cols }, (_, i) => esc(arr[i])).join(' | ') + ' |';
+  const sep = '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |';
+  return [line(header), sep, ...rows.map(line)].join('\n');
+}
+
+function escapeCsv(v, delim) {
+  const s = String(v ?? '');
+  return new RegExp(`[\\r\\n"${delim === '\t' ? '\\t' : delim}]`).test(s)
+    ? '"' + s.replace(/"/g, '""') + '"'
+    : s;
+}
+
+function tableToDelimited({ header, rows }, delim) {
+  const cols = Math.max(header.length, ...rows.map(r => r.length));
+  const line = (arr) => Array.from({ length: cols }, (_, i) => escapeCsv(arr[i], delim)).join(delim);
+  return [line(header), ...rows.map(line)].join('\r\n');
+}
+
+function tableToHtml(table) {
+  return inlineStyles(table).outerHTML;
+}
+
+function copyTable(table, format) {
+  const t = extractTable(table);
+  switch (format) {
+    case 'markdown':
+      return fallbackCopy(tableToMarkdown(t), '已复制表格 Markdown');
+    case 'csv':
+      return fallbackCopy(tableToDelimited(t, ','), '已复制表格 CSV');
+    case 'tsv':
+      return fallbackCopy(tableToDelimited(t, '\t'), '已复制表格 TSV');
+    case 'html':
+      return fallbackCopy(tableToHtml(table), '已复制表格 HTML');
+    default:
+      return false;
+  }
+}
+
+// Right-click targets are mapped onto the small set of things worth copying.
+function previewMenuTarget(el) {
+  const block = el.closest('.math-display');
+  if (block) return { type: 'math', el: block };
+  const pre = el.closest('pre');
+  if (pre) return { type: 'codeblock', el: pre };
+  const code = el.closest('code');
+  if (code) return { type: 'code', el: code };
+  const table = el.closest('table');
+  if (table) return { type: 'table', el: table };
+  const quote = el.closest('blockquote');
+  if (quote) return { type: 'quote', el: quote };
+  const li = el.closest('li');
+  if (li) return { type: 'list', el: li };
+  const heading = el.closest('h1, h2, h3, h4, h5, h6');
+  if (heading) return { type: 'heading', el: heading };
+  const para = el.closest('p');
+  if (para) return { type: 'paragraph', el: para };
+  return { type: 'document', el: preview };
+}
+
+function setPreviewMenuTitle(text) {
+  const label = document.createElement('div');
+  label.className = 'ctx-label';
+  label.textContent = text;
+  previewMenu.appendChild(label);
+}
+
+function addPreviewMenuItem(label, hint, action) {
+  const btn = document.createElement('button');
+  btn.textContent = label;
+  if (hint) {
+    const kbd = document.createElement('kbd');
+    kbd.textContent = hint;
+    btn.appendChild(kbd);
+  }
+  btn.addEventListener('click', () => {
+    hidePreviewMenu();
+    action();
+  });
+  previewMenu.appendChild(btn);
+}
+
+function addPreviewSeparator() {
+  const sep = document.createElement('div');
+  sep.className = 'ctx-sep';
+  previewMenu.appendChild(sep);
+}
+
+function showPreviewMenu(x, y, target) {
+  previewMenu.innerHTML = '';
+
+  const typeLabels = {
+    codeblock: '代码块', code: '行内代码', quote: '注释',
+    table: '表格', math: '公式', list: '列表项',
+    heading: '标题', paragraph: '段落', document: '预览',
+  };
+  setPreviewMenuTitle(typeLabels[target.type] || '预览');
+
+  const targetText = target.type === 'document' ? '' : blockText(target.el);
+
+  if (target.type === 'table') {
+    addPreviewMenuItem('复制', '', () => fallbackCopy(targetText, '已复制纯文本'));
+    addPreviewSeparator();
+    addPreviewMenuItem('复制全文', 'Ctrl+C', () => fallbackCopy(editor.value, '已复制 Markdown'));
+    addPreviewSeparator();
+    addPreviewMenuItem('复制为 CSV', '', () => copyTable(target.el, 'csv'));
+    addPreviewMenuItem('复制为 TSV', '', () => copyTable(target.el, 'tsv'));
+    addPreviewMenuItem('复制为 Markdown', '', () => copyTable(target.el, 'markdown'));
+    addPreviewMenuItem('复制为 HTML', '', () => copyTable(target.el, 'html'));
+  } else {
+    const copyTarget = () => {
+      if (target.type === 'document') fallbackCopy(preview.innerText.trim(), '已复制全文');
+      else fallbackCopy(targetText, '已复制纯文本');
+    };
+    addPreviewMenuItem('复制', 'Ctrl+C', copyTarget);
+    addPreviewMenuItem('复制全文', '', () => fallbackCopy(editor.value, '已复制 Markdown'));
+  }
+
+  previewMenu.hidden = false;
+  const rect = previewMenu.getBoundingClientRect();
+  previewMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)) + 'px';
+  previewMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8)) + 'px';
+}
+
+function hidePreviewMenu() {
+  if (!previewMenu.hidden) previewMenu.hidden = true;
+}
+
+preview.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const target = previewMenuTarget(e.target);
+  showPreviewMenu(e.clientX, e.clientY, target);
+});
+
+document.addEventListener('click', (e) => {
+  if (!previewMenu.hidden && !previewMenu.contains(e.target)) hidePreviewMenu();
+});
+preview.addEventListener('scroll', hidePreviewMenu);
+window.addEventListener('resize', hidePreviewMenu);
+window.addEventListener('blur', hidePreviewMenu);
+
 // ---------- Init ----------
 addTab(makeTab('未命名' + (++untitledCounter), DEFAULT));
 loadMathJax().then(() => render());
