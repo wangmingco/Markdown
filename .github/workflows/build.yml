@@ -66,7 +66,7 @@ jobs:
           - os: windows-latest
             platform: windows/amd64
             artifact: MarkdownAK-windows-amd64
-            output_name: MarkdownAK
+            output_name: MarkdownAK.exe
             output: build/bin/MarkdownAK.exe
           - os: ubuntu-latest
             platform: linux/amd64
@@ -136,8 +136,20 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: .
         run: |
-          cd build/bin
-          ditto -c -k --keepParent MarkdownAK.app MarkdownAK-darwin-universal.zip
+          APP_BUNDLE=""
+          for app in build/bin/*.app; do
+            if [ -d "$app" ]; then
+              APP_BUNDLE="$app"
+              break
+            fi
+          done
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "No .app bundle found in build/bin" >&2
+            ls -la build/bin >&2
+            exit 1
+          fi
+          echo "Packaging $APP_BUNDLE"
+          ditto -c -k --keepParent "$APP_BUNDLE" build/bin/MarkdownAK-darwin-universal.zip
         shell: bash
 
       - name: 上传构建产物
