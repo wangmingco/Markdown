@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"io"
 	"io/fs"
+	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -116,6 +120,63 @@ func (a *App) OpenFile(path string) (string, error) {
 // SaveFile writes content to a file
 func (a *App) SaveFile(path string, content string) error {
 	return os.WriteFile(path, []byte(content), 0644)
+}
+
+const maxImageBytes = 32 << 20
+
+// ImageData is a local image encoded for embedding in the WebView as a data URL.
+type ImageData struct {
+	Mime string `json:"mime"`
+	Data string `json:"data"`
+}
+
+// ReadImage reads an image referenced by a Markdown document. The WebView page
+// is served from wails.localhost, so relative paths like doc/shot.png would
+// otherwise be looked up inside the embedded frontend assets and fail.
+func (a *App) ReadImage(path string) (*ImageData, error) {
+	path = filepath.Clean(path)
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("不是文件: %s", path)
+	}
+	if info.Size() > maxImageBytes {
+		return nil, fmt.Errorf("图片过大（上限 32 MB）: %s", path)
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	head := make([]byte, 512)
+	n, err := io.ReadFull(f, head)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, err
+	}
+
+	ext := strings.ToLower(filepath.Ext(path))
+	mimeType := ""
+	if ext == ".svg" {
+		mimeType = "image/svg+xml"
+	} else {
+		mimeType = mime.TypeByExtension(ext)
+	}
+	if mimeType == "" || !strings.HasPrefix(mimeType, "image/") {
+		mimeType = http.DetectContentType(head[:n])
+	}
+	if !strings.HasPrefix(mimeType, "image/") {
+		return nil, fmt.Errorf("不是支持的图片格式: %s", path)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return &ImageData{Mime: mimeType, Data: base64.StdEncoding.EncodeToString(data)}, nil
 }
 
 // FileMeta is a lightweight snapshot of a file used to detect external changes.

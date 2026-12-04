@@ -5,6 +5,7 @@ import go from 'highlight.js/lib/languages/go';
 import rust from 'highlight.js/lib/languages/rust';
 import sql from 'highlight.js/lib/languages/sql';
 import yaml from 'highlight.js/lib/languages/yaml';
+import { resolveImagesIn } from './local-images.js';
 import 'highlight.js/styles/atom-one-dark.css';
 import { toPng } from 'html-to-image';
 
@@ -44,6 +45,7 @@ const THEMES = [
 
 const CARD_WIDTH = 680;
 let themeIdx = 0;
+let basePath = null; // path of the Markdown file being exported, for local images
 
 function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -202,11 +204,12 @@ function currentCard() {
   return buildCodeCard({ code, lang, title, theme, lineNumbers, chrome });
 }
 
-function renderPreview() {
+async function renderPreview() {
   const card = currentCard();
   scaler.innerHTML = '';
   if (!card) return;
   scaler.appendChild(card);
+  await resolveImagesIn(card, basePath);
 
   const finish = () => {
     const cardW = card.offsetWidth || CARD_WIDTH;
@@ -298,7 +301,8 @@ function hideExport() {
 }
 
 // ---------- Public ----------
-export function openExport(title) {
+export function openExport(title, path = null) {
+  basePath = path;
   const md = editor.value;
   const blocks = extractCodeBlocks(md);
 

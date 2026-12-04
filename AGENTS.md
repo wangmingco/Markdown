@@ -25,7 +25,8 @@ Order matters: desktop build needs `frontend/dist` built before `wails build`.
 
 ## Architecture notes
 
-- `app.go`: all Go↔JS bindings (`OpenFileDialog`, `SaveFileDialog`, `OpenFile`, `SaveFile`, `GetInitialFile`). `GetInitialFile` returns the file passed via `os.Args[1]` when the app is opened by double-clicking a `.md`.
+- `app.go`: all Go↔JS bindings (`OpenFileDialog`, `SaveFileDialog`, `OpenFile`, `SaveFile`, `GetInitialFile`, `ReadImage`, `StatFile`, workspace/file-tree helpers). `GetInitialFile` returns the file passed via `os.Args[1]` when the app is opened by double-clicking a `.md`.
+- Local image preview: `ReadImage(path)` in `app.go` returns `{ mime, data }` (base64); `frontend/src/local-images.js` resolves Markdown `img src` against the opened document's directory (relative, `D:/...`, UNC, `file://`) and swaps in cached data URLs. Called from `render()` in `main.js` and from `renderPreview()` in `export.js` so PNG export includes screenshots. Web deploy has no binding and leaves images untouched.
 - `SearchWorkspace(roots, query, caseSensitive, limit)` in `app.go` does workspace full-text search: markdown files only, skips `workspaceSkipDirs`/dot-dirs, returns per-file hits with a 1-based line and a 1-based **rune** column (the frontend converts to a JS index).
 - `main.js` in-document find/replace (`Ctrl+F` / `Ctrl+H`): hits are painted by `#editorMirror`, a div layered *behind* the transparent `#editor` textarea. The mirror must keep the same font/padding/line-height **and** be sized from `editor.clientWidth/clientHeight` (scrollbar width) or highlights drift.
 - Workspace search box lives in the `ws-panel` (`Ctrl+Shift+F`): filename matches are computed locally from the tree, content matches come from `SearchWorkspace` (debounced, desktop only). Clicking a content hit opens the file and jumps to the line.

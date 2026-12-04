@@ -1,6 +1,7 @@
 import marked from './marked-config.js';
 import DOMPurify from 'dompurify';
 import { openExport } from './export.js';
+import { resolveImagesIn } from './local-images.js';
 
 // MathJax config must be set before the library loads
 window.MathJax = {
@@ -431,6 +432,8 @@ function redo() {
 function render() {
   const html = marked.parse(editor.value);
   preview.innerHTML = DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
+  // Local image paths are resolved asynchronously against the opened file's folder.
+  resolveImagesIn(preview, currentTab()?.path);
   if (window.MathJax && window.MathJax.typesetPromise) {
     window.MathJax.typesetPromise([preview]).catch(() => {});
   }
@@ -1009,7 +1012,7 @@ document.getElementById('exportBtn').addEventListener('click', (e) => {
   openActionMenu(e.currentTarget, [
     { label: 'PDF / 打印', desc: '打开打印对话框', action: () => window.print() },
     { label: 'HTML 文件', desc: '下载 .html', action: () => downloadHtml() },
-    { label: '图片', desc: '代码 / 文档转 PNG', action: () => openExport(currentTab()?.title || 'markdown') },
+    { label: '图片', desc: '代码 / 文档转 PNG', action: () => openExport(currentTab()?.title || 'markdown', currentTab()?.path) },
   ]);
 });
 
